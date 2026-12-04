@@ -101,9 +101,14 @@ class MpvPlayer:
         self,
         mpv_path: str = "mpv",
         extra_args: list[str] | None = None,
+        *,
+        inline: bool = False,
+        video_output: str = "",
     ) -> None:
         self.mpv_path = mpv_path
         self.extra_args = list(extra_args or [])
+        self.inline = inline
+        self.video_output = video_output
         self._state = PlayerState()
         self._state_lock = threading.RLock()
         self._condition = threading.Condition(self._state_lock)
@@ -134,6 +139,25 @@ class MpvPlayer:
                 self._cleanup()
             self._start_locked()
 
+    def _build_args(self, executable: str) -> list[str]:
+        args = [
+            executable,
+            f"--input-ipc-server={self._socket_path}",
+            "--idle=yes",
+            "--really-quiet",
+            "--keep-open=no",
+            "--osd-level=1",
+            "--title=JellyTUI",
+        ]
+        if self.inline:
+            if self.video_output:
+                args.append(f"--vo={self.video_output}")
+            args.extend(["--input-terminal=yes", "--term-status-msg="])
+        else:
+            args.append("--no-terminal")
+        args.extend(self.extra_args)
+        return args
+
     def _start_locked(self) -> None:
         executable = shutil.which(self.mpv_path) or self.mpv_path
         if not Path(executable).exists() and shutil.which(self.mpv_path) is None:
@@ -146,24 +170,14 @@ class MpvPlayer:
         self._socket_path = self._temp_dir / "mpv.sock"
         self._log_path = self._temp_dir / "mpv.log"
 
-        args = [
-            executable,
-            f"--input-ipc-server={self._socket_path}",
-            "--idle=yes",
-            "--no-terminal",
-            "--really-quiet",
-            "--keep-open=no",
-            "--osd-level=1",
-            "--title=JellyTUI",
-            *self.extra_args,
-        ]
+        args = self._build_args(executable)
         with open(self._log_path, "wb") as log_file:
             self._process = subprocess.Popen(
                 args,
-                stdin=subprocess.DEVNULL,
-                stdout=log_file,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
+                stdin=None if self.inline else subprocess.DEVNULL,
+                stdout=None if self.inline else log_file,
+                stderr=log_file if self.inline else subprocess.STDOUT,
+                start_new_session=not self.inline,
             )
 
         deadline = time.monotonic() + 10.0

@@ -59,6 +59,7 @@ class Config:
     subtitle_language: str = ""
     subtitle_mode: str = "auto"  # auto | off | forced
     report_progress: bool = True
+    inline_video: bool = False
     images: bool = True
     theme: str = "auto"
     watch_theme: bool = True

@@ -98,6 +98,22 @@ def test_seek_pause_and_stop(player: MpvPlayer, media_file: Path):
     assert player.state().end_reason == "stop"
 
 
+def test_inline_mpv_arguments():
+    player = MpvPlayer()
+    player._socket_path = Path("/tmp/mpv.sock")
+    window_args = player._build_args("/usr/bin/mpv")
+    assert "--no-terminal" in window_args
+    assert "--vo=null" not in window_args
+
+    inline = MpvPlayer(inline=True, video_output="kitty")
+    inline._socket_path = Path("/tmp/mpv.sock")
+    inline_args = inline._build_args("/usr/bin/mpv")
+    assert "--vo=kitty" in inline_args
+    assert "--input-terminal=yes" in inline_args
+    assert "--term-status-msg=" in inline_args
+    assert "--no-terminal" not in inline_args
+
+
 def test_track_labels():
     audio = Track(
         id=1,

@@ -51,6 +51,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Extra argument passed to mpv (repeatable).",
     )
     parser.add_argument(
+        "--inline-video",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Play video inline in the terminal via Kitty/Sixel graphics "
+        "(suspends the TUI while mpv plays).",
+    )
+    parser.add_argument(
         "--audio-language",
         help="Preferred audio language (for example: eng, en, English).",
     )
@@ -131,6 +138,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.mpv_arg:
         config.mpv_args.extend(args.mpv_arg)
         changed = True
+    if args.inline_video is not None:
+        config.inline_video = args.inline_video
+        changed = True
     if args.audio_language is not None:
         config.audio_language = args.audio_language
         changed = True
@@ -189,6 +199,13 @@ def _print_diagnostics(config: Config, config_path: Path) -> int:
     print(f"server          {config.server}")
     print(f"logged in       {'yes' if config.is_authenticated else 'no'}")
     print(f"graphics mode   {graphics.mode} ({graphics.label})")
+    if not config.inline_video:
+        inline_state = "off"
+    elif graphics.mode in {"kitty", "sixel"}:
+        inline_state = f"enabled ({graphics.mode})"
+    else:
+        inline_state = f"requested, unavailable ({graphics.mode})"
+    print(f"inline video    {inline_state}")
     print(f"chafa           {graphics.chafa_path or 'not found'}")
     print(f"theme source    {theme_manager.source} -> {palette.key} ({palette.title})")
     print(f"theme watch     {'yes' if config.watch_theme else 'no'}")

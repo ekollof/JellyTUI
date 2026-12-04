@@ -1297,6 +1297,38 @@ class MainScreen(Screen):
                 raise JellyfinError("No playable media source was found for this item.")
             play_session_id = str(uuid.uuid4())
             url = client.stream_url(item, source, play_session_id=play_session_id)
+
+            if item.type not in AUDIO_TYPES and self.app.config.inline_video:
+                inline_vo = self._inline_video_output()
+                if inline_vo is None:
+                    self.app.call_from_thread(
+                        self.notify,
+                        "Inline video needs Kitty or Sixel graphics; "
+                        "using a separate mpv window.",
+                        severity="warning",
+                        timeout=6,
+                        markup=False,
+                    )
+                else:
+                    handled = self.app.call_from_thread(
+                        self._play_inline_video,
+                        item,
+                        source,
+                        url,
+                        start_seconds,
+                        play_session_id,
+                        inline_vo,
+                    )
+                    if handled:
+                        return
+                    self.app.call_from_thread(
+                        self.notify,
+                        "Inline video failed; using a separate mpv window.",
+                        severity="warning",
+                        timeout=6,
+                        markup=False,
+                    )
+
             context: PlaybackContext | None = None
 
             if item.type in AUDIO_TYPES and self.app.config.audio_backend != "mpv":
@@ -1382,9 +1414,184 @@ class MainScreen(Screen):
         if not worker.is_cancelled:
             self.app.call_from_thread(self._playback_ready, context)
 
-    def _apply_track_preferences(self, context: PlaybackContext) -> None:
+    def _inline_video_output(self) -> str | None:
+        mode = self.graphics.mode
+        if mode in {"kitty", "sixel"}:
+            return mode
+        return None
+
+    def _play_inline_video(
+        self,
+        item: Item,
+        source: MediaSource,
+        url: str,
+        start_seconds: float,
+        play_session_id: str,
+        video_output: str,
+    ) -> bool:
+        """Suspend the TUI and let mpv draw the video into the terminal.
+
+        Runs on the main thread because App.suspend hands the terminal to the
+        child process. Returns False before playback starts so the caller can
+        fall back to a normal mpv window.
+        """
+        driver = getattr(self.app, "_driver", None)
+        if driver is None or not getattr(driver, "can_suspend", False):
+            return False
+        client: JellyfinClient = self.app.client
+        player = MpvPlayer(
+            self.app.config.mpv_path,
+            self.app.config.mpv_args,
+            inline=True,
+            video_output=video_output,
+        )
+        context = PlaybackContext(
+            item=item,
+            source=source,
+            play_session_id=play_session_id,
+            start_position=start_seconds,
+            engine="mpv",
+        )
+        started = False
+        final_state = player.state()
+        try:
+            with self.app.suspend():
+                try:
+                    player.ensure_started()
+                    context.ended_count = player.state().end_count
+                    player.load(url, start=start_seconds)
+                    started = True
+                    try:
+                        player.set_property(
+                            "force-media-title", f"{item.title} — JellyTUI"
+                        )
+                    except MpvError:
+                        pass
+                    self._apply_track_preferences(context, player=player)
+                    state = player.state()
+                    context.last_paused = state.paused
+                    if self.app.config.report_progress:
+                        try:
+                            client.report_start(
+                                item,
+                                source,
+                                play_session_id=play_session_id,
+                                position_ticks=int(
+                                    max(0.0, state.position) * 10_000_000
+                                ),
+                                audio_index=context.audio_index(state),
+                                subtitle_index=context.subtitle_index(state),
+                                paused=state.paused,
+                            )
+                        except JellyfinError:
+                            pass
+                    last_report = time.monotonic()
+                    while True:
+                        state = player.state()
+                        if (
+                            not state.running
+                            or state.end_count > context.ended_count
+                        ):
+                            break
+                        now = time.monotonic()
+                        if now - last_report >= 10.0:
+                            if self.app.config.report_progress:
+                                try:
+                                    client.report_progress(
+                                        item,
+                                        source,
+                                        play_session_id=play_session_id,
+                                        position_ticks=int(
+                                            max(0.0, state.position)
+                                            * 10_000_000
+                                        ),
+                                        audio_index=context.audio_index(state),
+                                        subtitle_index=context.subtitle_index(
+                                            state
+                                        ),
+                                        paused=state.paused,
+                                        volume=state.volume,
+                                    )
+                                except JellyfinError:
+                                    pass
+                            last_report = now
+                        time.sleep(0.25)
+                finally:
+                    final_state = player.state()
+                    player.quit()
+        except MpvError as exc:
+            if started:
+                self.notify(
+                    str(exc),
+                    title="Inline video failed",
+                    severity="error",
+                    timeout=8,
+                    markup=False,
+                )
+                self._inline_finished(item, eof=False)
+                return True
+            self.notify(
+                str(exc),
+                title="Inline video failed",
+                severity="warning",
+                timeout=8,
+                markup=False,
+            )
+            return False
+        except Exception as exc:  # pragma: no cover - defensive
+            self.notify(
+                f"Unexpected inline video error: {exc}",
+                title="Inline video failed",
+                severity="error",
+                timeout=8,
+                markup=False,
+            )
+            self._inline_finished(item, eof=False)
+            return True
+
+        eof = final_state.end_reason == "eof"
+        position = (
+            final_state.duration
+            if eof and final_state.duration
+            else final_state.position
+        )
+        if self.app.config.report_progress:
+            try:
+                client.report_stopped(
+                    item,
+                    source,
+                    play_session_id=play_session_id,
+                    position_ticks=int(max(0.0, position) * 10_000_000),
+                    audio_index=context.audio_index(final_state),
+                    subtitle_index=context.subtitle_index(final_state),
+                )
+                if eof:
+                    client.mark_played(item.id, True)
+            except JellyfinError:
+                pass
+        self._inline_finished(item, eof=eof)
+        return True
+
+    def _inline_finished(self, item: Item, *, eof: bool) -> None:
+        if not self.is_mounted:
+            return
+        self._starting_item = None
+        self.playback = None
+        self._last_state = None
+        self._now_cache = None
+        self._set_now_idle(
+            f"Finished {item.title}" if eof else "Stopped",
+            "" if eof else item.title,
+        )
+        self._restore_selection_id = item.id
+        if self.location:
+            self._start_load(self.location)
+
+    def _apply_track_preferences(
+        self, context: PlaybackContext, player: MpvPlayer | None = None
+    ) -> None:
         """Apply configured audio/subtitle language preferences after loading."""
-        player: MpvPlayer = self.app.player
+        player = player or self.app.player
         state = player.state()
         config = self.app.config
         wanted_audio = config.audio_language.strip()

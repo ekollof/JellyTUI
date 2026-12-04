@@ -32,7 +32,10 @@ _Screenshots use a synthetic demo library with generated artwork._
   albums and tracks from every Jellyfin library.
 - **Continue watching** and **Recently added** views, plus server-wide search.
 - **Direct playback in mpv** using the Jellyfin direct-play URL. A separate mpv
-  window opens for video.
+  window opens for video by default.
+- **Inline video** (`--inline-video`): mpv draws video directly into the
+  terminal through the Kitty graphics protocol or Sixel. The TUI suspends while
+  the video plays and returns when mpv exits.
 - **Music without mpv**: audio tracks can play through an ffmpeg → PipeWire/
   PulseAudio/ALSA backend (the default when available), with queueing and
   automatic next-track playback. Video still uses mpv.
@@ -61,7 +64,7 @@ _Screenshots use a synthetic demo library with generated artwork._
 ## Requirements
 
 - Python 3.12+
-- [mpv](https://mpv.io/installation/) on `PATH` for video
+- [mpv](https://mpv.io/installation/) on `PATH` for video (mpv 0.42+ for `--inline-video`)
 - [ffmpeg](https://ffmpeg.org/) on `PATH` for the mpv-free music backend
 - PipeWire (`pw-play`), PulseAudio (`pacat`) or ALSA (`aplay`) for music output
 - A Jellyfin server (tested against Jellyfin 12.x)
@@ -133,6 +136,8 @@ language/playback preferences live in the same file.
 --logout                 Forget the saved session
 --mpv PATH               Path to the mpv executable
 --mpv-arg ARG            Extra argument for mpv (repeatable)
+--inline-video           Play video inside the terminal via Kitty/Sixel
+--no-inline-video        Use a separate mpv window (default)
 --audio-backend MODE     auto | ffmpeg | mpv
 --audio-device DEVICE    Output device/target for the ffmpeg music backend
 --ffmpeg PATH            Path to the ffmpeg executable
@@ -321,6 +326,34 @@ jellytui --graphics kitty
 jellytui --graphics chafa
 jellytui --graphics text
 ```
+
+### Inline video
+
+Pass `--inline-video` (or set `inline_video = true` in the config) to play
+video inside the terminal instead of opening a separate mpv window. JellyTUI
+suspends the TUI, hands the terminal to mpv, and uses `--vo=kitty` or
+`--vo=sixel` depending on the detected graphics backend. When mpv exits, the
+TUI resumes and the final position is reported to Jellyfin.
+
+While video is inline, mpv owns the keyboard: space pauses, the arrow keys
+seek, and `q` returns to JellyTUI. The TUI's own track pickers and overlays are
+not available during playback. Terminal resolution limits the image size, and
+performance depends on the terminal. For local Kitty terminals, shared-memory
+transfer may be faster:
+
+```sh
+jellytui --inline-video --mpv-arg=--vo-kitty-use-shm=yes
+```
+
+Inside tmux or screen, the kitty protocol may need passthrough:
+
+```sh
+jellytui --inline-video \
+  --mpv-arg=--vo-kitty-auto-multiplexer-passthrough=yes
+```
+
+If the detected backend is neither Kitty nor Sixel, JellyTUI warns and falls
+back to a separate mpv window.
 
 ## Notes and limitations
 

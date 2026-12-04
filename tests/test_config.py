@@ -5,7 +5,15 @@ from __future__ import annotations
 import json
 import stat
 
+from jellytui.cli import build_parser
 from jellytui.config import Config, normalise_server
+
+
+def test_inline_video_flag():
+    parser = build_parser()
+    assert parser.parse_args([]).inline_video is None
+    assert parser.parse_args(["--inline-video"]).inline_video is True
+    assert parser.parse_args(["--no-inline-video"]).inline_video is False
 
 
 def test_save_and_load_roundtrip(tmp_path):
@@ -18,6 +26,7 @@ def test_save_and_load_roundtrip(tmp_path):
         audio_language="eng",
         subtitle_language="nld",
         subtitle_mode="forced",
+        inline_video=True,
         images=False,
     )
     config.save(path)
@@ -31,6 +40,7 @@ def test_save_and_load_roundtrip(tmp_path):
     assert loaded.audio_language == "eng"
     assert loaded.subtitle_language == "nld"
     assert loaded.subtitle_mode == "forced"
+    assert loaded.inline_video is True
     assert loaded.images is False
     assert loaded.is_authenticated
 
