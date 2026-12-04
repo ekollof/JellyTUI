@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import album_item
+from conftest import PLAYED_IDS, album_item
 from textual.widgets import Button, DataTable, Input, OptionList, Static
 
 from jellytui.app import JellyTuiApp
@@ -764,6 +764,111 @@ async def test_music_album_metadata_context(fake_server, tmp_path):
         assert (
             editor.query_one("#meta-album-artists", Input).value == "Test Artist"
         )
+
+
+async def test_inline_video_reports_and_finishes(fake_server, tmp_path, monkeypatch):
+    from textual.drivers.headless_driver import HeadlessDriver
+
+    from jellytui.player import PlayerState
+    from jellytui.ui import main as main_module
+
+    monkeypatch.setattr(
+        HeadlessDriver, "can_suspend", property(lambda self: True)
+    )
+    monkeypatch.setattr(
+        HeadlessDriver, "suspend_application_mode", lambda self: None
+    )
+    monkeypatch.setattr(
+        HeadlessDriver, "resume_application_mode", lambda self: None
+    )
+
+    class FakeInlinePlayer:
+        instances: list = []
+        resumed_end = False
+
+        def __init__(self, *args, **kwargs):
+            self.kwargs = kwargs
+            self.state_calls = 0
+            FakeInlinePlayer.instances.append(self)
+
+        def ensure_started(self):
+            pass
+
+        def load(self, url, start=0.0):
+            self.url = url
+            self.start = start
+
+        def state(self):
+            self.state_calls += 1
+            if self.state_calls >= 4:
+                return PlayerState(
+                    running=True,
+                    loaded=False,
+                    idle=True,
+                    end_count=1,
+                    end_reason="eof",
+                    position=30.0,
+                    duration=30.0,
+                )
+            return PlayerState(
+                running=True,
+                loaded=True,
+                idle=False,
+                position=10.0,
+                duration=30.0,
+            )
+
+        def set_property(self, *args):
+            pass
+
+        def set_subtitle(self, *args):
+            pass
+
+        def set_audio(self, *args):
+            pass
+
+        def add_subtitle(self, *args, **kwargs):
+            return 1
+
+        def quit(self):
+            pass
+
+    monkeypatch.setattr(main_module, "MpvPlayer", FakeInlinePlayer)
+    config = make_config(fake_server.url, tmp_path / "config.json")
+    config.inline_video = True
+    config.report_progress = True
+    app = JellyTuiApp(config, config_path=tmp_path / "config.json")
+    async with app.run_test(size=(130, 40)) as pilot:
+        main = app.screen
+        assert await wait_for(
+            pilot,
+            lambda: not main.query_one("#items", DataTable).loading,
+        )
+        item = main.items[0]
+        source = item.media_source
+        assert source is not None
+
+        handled = main._play_inline_video(
+            item, source, "http://stream", 0.0, "inline-session", "kitty"
+        )
+        assert handled
+        assert main.playback is None
+        assert main._starting_item is None
+        player = FakeInlinePlayer.instances[0]
+        assert player.kwargs["inline"] is True
+        assert player.kwargs["video_output"] == "kitty"
+        assert any(
+            request["path"] == "/Sessions/Playing"
+            and request["body"]["ItemId"] == item.id
+            and request["body"]["PlaySessionId"] == "inline-session"
+            for request in fake_server.requests
+        )
+        assert any(
+            request["path"] == "/Sessions/Playing/Stopped"
+            and request["body"]["ItemId"] == item.id
+            for request in fake_server.requests
+        )
+        assert PLAYED_IDS and PLAYED_IDS[-1] == {"id": item.id, "played": True}
 
 
 async def test_edit_metadata(fake_server, tmp_path):

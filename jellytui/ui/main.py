@@ -1549,6 +1549,14 @@ class MainScreen(Screen):
             self._inline_finished(item, eof=False)
             return True
 
+        if final_state.end_reason == "error":
+            self.notify(
+                final_state.error or "mpv could not play this video.",
+                title="Playback error",
+                severity="error",
+                timeout=8,
+                markup=False,
+            )
         eof = final_state.end_reason == "eof"
         position = (
             final_state.duration
