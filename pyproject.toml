@@ -14,6 +14,8 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/ekollof/JellyTUI"
 Repository = "https://github.com/ekollof/JellyTUI"
+Issues = "https://github.com/ekollof/JellyTUI/issues"
+PyPI = "https://pypi.org/project/jellytui/"
 
 [project.scripts]
 jellytui = "jellytui.cli:main"

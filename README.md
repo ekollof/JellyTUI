@@ -1,5 +1,7 @@
 # JellyTUI
 
+[![PyPI](https://img.shields.io/pypi/v/jellytui.svg)](https://pypi.org/project/jellytui/)
+
 A keyboard-driven [Jellyfin](https://jellyfin.org) client for the terminal,
 styled with [Textual](https://textual.textualize.io) and playing media in
 [mpv](https://mpv.io).
@@ -16,13 +18,13 @@ terminal.
 
 ## Screenshots
 
-![Browsing films in JellyTUI](docs/screenshots/browse.png)
+![Browsing films in JellyTUI](https://raw.githubusercontent.com/ekollof/JellyTUI/master/docs/screenshots/browse.png)
 
-![The music player with cover art, track details and the queue](docs/screenshots/music.png)
+![The music player with cover art, track details and the queue](https://raw.githubusercontent.com/ekollof/JellyTUI/master/docs/screenshots/music.png)
 
 | Series and episodes | Queue management |
 |:---:|:---:|
-| ![Series and episodes](docs/screenshots/series.png) | ![Queue management](docs/screenshots/queue.png) |
+| ![Series and episodes](https://raw.githubusercontent.com/ekollof/JellyTUI/master/docs/screenshots/series.png) | ![Queue management](https://raw.githubusercontent.com/ekollof/JellyTUI/master/docs/screenshots/queue.png) |
 
 _Screenshots use a synthetic demo library with generated artwork._
 
@@ -75,11 +77,25 @@ _Screenshots use a synthetic demo library with generated artwork._
 
 ## Install
 
-Clone the repository and run the installer. It checks for `mpv` and `chafa`,
-offers to install missing system packages, and installs or updates the
-`jellytui` command. It prefers [uv](https://docs.astral.sh/uv/) and falls back
-to [pipx](https://pipx.pypa.io/) when uv is unavailable; if neither is present
-it installs uv.
+Install from PyPI with [uv](https://docs.astral.sh/uv/) (or pip/pipx):
+
+```sh
+uv tool install jellytui
+# or
+pipx install jellytui
+```
+
+Run it without installing:
+
+```sh
+uvx jellytui
+```
+
+For a checkout, the installer checks for `mpv` and `chafa`, offers to install
+missing system packages, and updates the `jellytui` command. It prefers
+[uv](https://docs.astral.sh/uv/) and falls back to
+[pipx](https://pipx.pypa.io/) when uv is unavailable; if neither is present it
+installs uv.
 
 ```sh
 git clone https://github.com/ekollof/JellyTUI.git
