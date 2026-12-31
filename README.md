@@ -398,6 +398,10 @@ preserved-field update payload. Optional live tests run against a
 real server when `JELLYFIN_URL`, `JELLYFIN_USERNAME` and `JELLYFIN_PASSWORD`
 are set.
 
+## License
+
+MIT — see [LICENSE](https://github.com/ekollof/JellyTUI/blob/master/LICENSE).
+
 ## Credits
 
 The Jellyfin icon in `jellytui/assets/` comes from the
